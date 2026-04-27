@@ -4,9 +4,9 @@ export function formatPublishTime(date: Date, now: Date = new Date()): string {
 
   if (diffHours < 24) {
     const h = Math.max(0, diffHours);
-    return `${h} hr${h === 1 ? '' : 's'}`;
+    return `${h}hr${h === 1 ? '' : 's'}`;
   }
 
   const diffDays = Math.floor(diffHours / 24);
-  return `${diffDays} day${diffDays === 1 ? '' : 's'}`;
+  return `${diffDays}day${diffDays === 1 ? '' : 's'}`;
 }
