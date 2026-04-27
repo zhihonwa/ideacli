@@ -11,14 +11,15 @@ program
   .name("ideacli")
   .description("Fetch the latest Trading Ideas from TradingView")
   .version("1.0.0")
+  .option("-a, --author <username>", "Fetch ideas by a specific author")
   .option("-c, --count <number>", "Number of ideas to fetch", "5")
   .option("--no-link", "Disable OSC8 hyperlinks, use plain text output")
-  .action(async (options: { count: string; link: boolean }) => {
+  .action(async (options: { author?: string; count: string; link: boolean }) => {
     const count = Math.max(1, Math.min(20, parseInt(options.count, 10) || 5));
     const capabilities = detectTerminalCapabilities();
     const noLink = !options.link;
 
-    const ideas = await fetchIdeas(count);
+    const ideas = await fetchIdeas(count, options.author);
     const output = formatIdeas(ideas, capabilities.osc8Supported, noLink);
 
     process.stdout.write(output + "\n");
