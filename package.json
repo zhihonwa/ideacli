@@ -1,6 +1,6 @@
 {
   "name": "ideacli",
-  "version": "1.0.2",
+  "version": "1.0.4",
   "type": "module",
   "description": "A lightweight CLI tool to fetch the latest Trading Ideas from TradingView",
   "bin": {
@@ -24,6 +24,7 @@
     "undici": "^6.0.0"
   },
   "devDependencies": {
+    "@rollup/rollup-win32-x64-msvc": "^4.60.3",
     "@types/node": "^22.0.0",
     "tsup": "^8.0.0",
     "typescript": "^5.0.0",

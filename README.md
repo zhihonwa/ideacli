@@ -5,17 +5,19 @@ A lightweight CLI tool to fetch the latest Trading Ideas from [TradingView](http
 ## Features
 
 - Fetch the latest Trading Ideas from TradingView Ideas page
+- Filter ideas by **author** (`--author`) or **symbol** (`--symbol`)
 - OSC8 hyperlinks — click titles and authors to open in your browser directly (on supported terminals)
 - Automatic fallback to plain text output on terminals without OSC8 support
 - Proxy support via `HTTP_PROXY` / `HTTPS_PROXY` environment variables
 - Cross-platform: Windows, macOS, Linux
+- Standalone Windows `.exe` executable
 
 ## Installation
 
 ### From Source
 
 ```bash
-git clone https://github.com/<your-username>/ideacli.git
+git clone https://github.com/zhihonwa/ideacli.git
 cd ideacli
 npm install
 npm run build
@@ -50,10 +52,14 @@ ideacli [options]
 
 | Option        | Short | Description                                        | Default |
 |---------------|-------|----------------------------------------------------|---------|
+| `--author`    | `-a`  | Fetch ideas by a specific author                   |         |
+| `--symbol`    | `-s`  | Fetch ideas for a specific symbol                  |         |
 | `--count`     | `-c`  | Number of ideas to fetch (1–20)                    | `5`     |
 | `--no-link`   |       | Disable OSC8 hyperlinks, use plain text output     | `false` |
 | `--version`   | `-V`  | Display version number                             |         |
 | `--help`      | `-h`  | Display help                                       |         |
+
+> `--author` and `--symbol` are mutually exclusive — use only one at a time.
 
 ### Examples
 
@@ -64,8 +70,19 @@ ideacli
 # Fetch 3 latest ideas
 ideacli --count 3
 
+# Fetch ideas by author
+ideacli --author David_Perk
+ideacli -a David_Perk -c 3
+
+# Fetch ideas for a symbol
+ideacli --symbol EURUSD
+ideacli -s XAUUSD -c 10
+
 # Plain text output (no clickable links)
 ideacli --no-link
+
+# Combine symbol with count and no-link
+ideacli -s BTCUSDT -c 5 --no-link
 ```
 
 ### Output Format
@@ -75,7 +92,7 @@ ideacli --no-link
 ```
 Latest Trading Ideas from TradingView:
 
-1. BTC/USD - Potential Breakout  by TradingMaster · 3 hours ago
+1. BTC/USD - Potential Breakout  by TradingMaster · 3hrs
 ```
 
 Title and author are clickable hyperlinks — click to open in your default browser.
@@ -87,15 +104,16 @@ Latest Trading Ideas from TradingView:
 
 1. BTC/USD - Potential Breakout
    https://www.tradingview.com/chart/BTCUSD/...
-   by TradingMaster (https://www.tradingview.com/u/TradingMaster/) · 3 hours ago
+   by TradingMaster (https://www.tradingview.com/u/TradingMaster/) · 3hrs
 ```
 
 ### Time Format
 
-| Condition           | Format          | Example        |
-|---------------------|-----------------|----------------|
-| Published today     | `x hours ago`   | `3 hours ago`  |
-| Published earlier   | `Month Day`     | `Apr 25`       |
+| Condition           | Format   | Example  |
+|---------------------|----------|----------|
+| Less than 1 hour    | `xhrs`   | `2hrs`   |
+| Less than 24 hours  | `xhr`    | `1hr`    |
+| 1 day or more       | `xdays`  | `3days`  |
 
 ## Proxy Configuration
 
@@ -118,6 +136,8 @@ ideacli/
 │   ├── fetcher/
 │   │   ├── apiFetcher.ts      # TradingView API fetcher (primary)
 │   │   ├── domFetcher.ts      # DOM parsing fetcher (fallback)
+│   │   ├── authorFetcher.ts   # Author ideas fetcher (API)
+│   │   ├── symbolFetcher.ts   # Symbol ideas fetcher (API)
 │   │   ├── proxy.ts           # Proxy agent support
 │   │   └── retry.ts           # Exponential backoff retry
 │   ├── formatter/
@@ -151,6 +171,17 @@ npm run test
 npx tsc --noEmit
 ```
 
+## Release
+
+Push a `v*` tag to trigger the GitHub Actions release workflow:
+
+```bash
+git tag v1.0.2
+git push origin v1.0.2
+```
+
+This will automatically build, compile the `.exe`, and create a GitHub Release with artifacts.
+
 ## Tech Stack
 
 - **Runtime**: Node.js >= 18
@@ -161,6 +192,7 @@ npx tsc --noEmit
 - **Terminal Colors**: picocolors
 - **Build Tool**: tsup
 - **Test Framework**: vitest
+- **Package**: @yao-pkg/pkg (Windows .exe)
 
 ## Error Handling
 

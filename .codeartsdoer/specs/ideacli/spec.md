@@ -2,18 +2,21 @@
 
 ## **1.1 核心职责**
 
-本组件负责抓取 TradingView Ideas 栏目的最新发帖信息或指定作者的最新 Trading Ideas，实现终端格式化展示与可点击超链接输出。
+本组件负责抓取 TradingView Ideas 栏目的最新发帖信息、指定作者的最新 Trading Ideas、指定 symbol 的最新 idea 或顶级外汇新闻，实现终端格式化展示与可点击超链接输出。
 
 ## **1.2 核心输入**
 
-1. **用户执行 CLI 命令**：用户在终端中运行 `ideacli` 命令，可选指定 `--author <authorName>` 参数，触发数据抓取流程。
+1. **用户执行 CLI 命令**：用户在终端中运行 `ideacli` 命令，可选指定 `--author <authorName>`、`--symbol <symbolname>` 或 `--news` 参数，触发数据抓取流程。
 2. **TradingView Ideas 页面数据**：从 `https://www.tradingview.com/ideas/` 获取的页面 HTML 或内部 API 响应，作为全局数据来源。
 3. **TradingView 作者主页数据**：当指定 `--author` 时，从 `https://www.tradingview.com/u/<authorName>/` 获取的作者主页数据或内部 API 响应，作为指定作者的 Trading Idea 数据来源。
+4. **TradingView Symbol Ideas 页面数据**：当指定 `--symbol` 时，从 `https://www.tradingview.com/symbols/<symbolname>/ideas/` 获取的页面 HTML 或内部 API 响应，作为指定 symbol 的 Trading Idea 数据来源。
+5. **TradingView News Flow 页面数据**：当指定 `--news` 时，从 `https://www.tradingview.com/news-flow/?priority=top_stories&market=forex` 获取的页面 HTML 或内部 API 响应，作为顶级外汇新闻的数据来源。
 
 ## **1.3 核心输出**
 
-1. **终端格式化列表**：在标准输出中以有序列表形式展示最近 5 条（或 `--count` 指定数量）Trading Idea 文章的序号、标题（可点击超链接）、作者（可点击超链接）和发布时间。列表来源为全局最新 Ideas 或指定作者的最新 Ideas，取决于是否指定 `--author` 参数。
-2. **系统默认浏览器跳转**：用户点击标题超链接时，在系统默认浏览器新标签页打开该 Idea 的详情页；用户点击作者超链接时，在系统默认浏览器新标签页打开该作者的主页。
+1. **终端格式化列表**：在标准输出中以有序列表形式展示最近 5 条（或 `--count` 指定数量）Trading Idea 文章的序号、标题（可点击超链接）、作者（可点击超链接）和发布时间。列表来源为全局最新 Ideas、指定作者的最新 Ideas、指定 symbol 的最新 Ideas 或顶级外汇新闻，取决于是否指定 `--author`、`--symbol` 或 `--news` 参数。
+2. **终端格式化新闻列表**：当指定 `--news` 时，在标准输出中以有序列表形式展示顶级外汇新闻的序号、标题（可点击超链接）、来源和发布时间。输出风格与 Ideas 输出保持一致。
+3. **系统默认浏览器跳转**：用户点击标题超链接时，在系统默认浏览器新标签页打开该 Idea 或新闻的详情页；用户点击作者超链接时，在系统默认浏览器新标签页打开该作者的主页。
 
 ## **1.4 职责边界**
 
@@ -45,6 +48,24 @@
 **--author 选项**
 : CLI 命令行参数，接受一个字符串值 `<authorName>`，用于将抓取目标从全局 Ideas 栏目切换为指定作者主页的 Trading Ideas。
 
+**Symbol**
+: TradingView 上的金融标的符号（如 `NASDAQ-AAPL`、`BINANCE-BTCUSDT`），代表一个可交易的金融工具（股票、加密货币、外汇对等）。
+
+**Symbol Ideas 页面**
+: TradingView 上某 symbol 的 Ideas 聚合页面，URL 模式为 `https://www.tradingview.com/symbols/<symbolname>/ideas/`，展示与该 symbol 相关的 Trading Idea 列表。
+
+**--symbol 选项**
+: CLI 命令行参数，缩写为 `-s`，接受一个字符串值 `<symbolname>`，用于将抓取目标从全局 Ideas 栏目切换为指定 symbol 的最新 Trading Ideas。
+
+**Forex News**
+: TradingView 网站上发布的外汇市场相关新闻，包含标题、来源、发布时间及详情页链接等信息。与 Trading Idea 不同，新闻由新闻机构或 TradingView 官方编辑发布，无作者用户名概念。
+
+**News Flow 页面**
+: TradingView 网站上的新闻流聚合页面，URL 为 `https://www.tradingview.com/news-flow/?priority=top_stories&market=forex`，展示按优先级和币种筛选的外汇新闻列表。
+
+**--news 选项**
+: CLI 命令行参数，缩写为 `-n`，布尔标志（无需参数值），用于将抓取目标从全局 Ideas 栏目切换为顶级外汇新闻。与 `--author`、`--symbol` 互斥。
+
 ---
 
 # **3. 角色与边界**
@@ -69,11 +90,15 @@ rectangle "ideacli" as CLI
 node "TradingView 网站" as TV
 node "系统默认浏览器" as Browser
 
-User --> CLI : 执行 CLI 命令（可选 --author）
-alt 未指定 --author
+User --> CLI : 执行 CLI 命令（可选 --author / --symbol / --news）
+alt 未指定 --author / --symbol / --news
     CLI --> TV : 请求全局 Ideas 页面数据
 else 指定 --author <authorName>
     CLI --> TV : 请求作者主页数据
+else 指定 --symbol <symbolname>
+    CLI --> TV : 请求 Symbol Ideas 页面数据
+else 指定 --news
+    CLI --> TV : 请求 News Flow 页面数据
 end
 TV --> CLI : 返回页面 HTML/API 数据
 CLI --> User : 终端输出格式化列表
@@ -306,6 +331,156 @@ CLI --> User : 终端输出格式化列表
    - 系统行为：输出该作者实际可获取的所有条目
    - 用户感知：终端输出少于请求数量的记录，不报错，退出码 0
 
+## **5.4 按 symbol 抓取 Trading Ideas**
+
+### **5.4.1 业务规则**
+
+1. **--symbol 选项定义**：When 用户在 CLI 命令中指定 `--symbol <symbolname>`，the ideacli shall 将数据抓取目标从全局 Ideas 栏目切换为该 symbol 的最新 Trading Ideas，数据来源为 `https://www.tradingview.com/symbols/<symbolname>/ideas/`。
+   - 验收条件：[执行 `ideacli --symbol NASDAQ-AAPL`] → [抓取 `https://www.tradingview.com/symbols/NASDAQ-AAPL/ideas/` 上的最新 Trading Ideas，而非全局 Ideas 栏目]
+
+2. **-s 缩写支持**：Where 用户使用 `-s` 缩写代替 `--symbol`，the ideacli shall 将其等价处理为 `--symbol` 选项。
+   - 验收条件：[执行 `ideacli -s NASDAQ-AAPL`] → [行为与执行 `ideacli --symbol NASDAQ-AAPL` 完全一致]
+
+3. **未指定 --symbol 时的行为保持**：Where 用户未指定 `--symbol` 选项，the ideacli shall 保持与原有行为完全一致，即抓取全局 Ideas 栏目的最新 Trading Ideas。
+   - 验收条件：[执行 `ideacli`（不带 --symbol）] → [行为与原有版本一致，抓取 `https://www.tradingview.com/ideas/` 的最新 Ideas]
+
+4. **--author 与 --symbol 互斥**：If 用户同时指定 `--author` 和 `--symbol`，the ideacli shall 显示互斥错误提示并以非零退出码退出。
+   - 验收条件：[执行 `ideacli --author JohnDoe --symbol NASDAQ-AAPL`] → [stderr 输出互斥参数错误提示，进程以非零退出码结束]
+
+5. **默认抓取数量**：When 用户指定 `--symbol` 但未指定 `--count`，the ideacli shall 默认抓取该 symbol 的最新 5 条 Trading Ideas。
+   - 验收条件：[执行 `ideacli --symbol NASDAQ-AAPL`] → [输出列表包含最多 5 条该 symbol 的 Trading Idea 记录]
+
+6. **--count 选项控制**：When 用户同时指定 `--symbol <symbolname>` 和 `--count <n>`，the ideacli shall 抓取该 symbol 的最新 n 条 Trading Ideas。
+   - 验收条件：[执行 `ideacli --symbol NASDAQ-AAPL --count 10`] → [输出列表包含最多 10 条该 symbol 的 Trading Idea 记录]
+
+7. **输出格式一致**：When 指定 `--symbol` 时，the ideacli shall 以与全局抓取完全一致的格式输出结果，包括序号、标题（可点击超链接）、作者（可点击超链接）和发布时间。
+   - 验收条件：[执行 `ideacli --symbol NASDAQ-AAPL`] → [每条记录的输出格式与执行 `ideacli` 时一致，包含序号、标题超链接、作者超链接和发布时间]
+
+8. **时间排序规则**：When 指定 `--symbol` 时，the ideacli shall 按发布时间由近至远对该 symbol 的结果排序，序号 1 为最新。
+   - 验收条件：[执行 `ideacli --symbol NASDAQ-AAPL`] → [序号 1 的发布时间 >= 序号 2 的发布时间 >= ... >= 序号 N 的发布时间]
+
+9. **数据完整性**：When 指定 `--symbol` 时，the ideacli shall 为每条 Trading Idea 提取完整的标题、作者名称、发布时间和详情页 URL。
+   - 验收条件：[按 symbol 抓取成功] → [每条记录的标题、作者、发布时间、详情页 URL 均非空]
+
+10. **symbolname 非空校验**：If 用户指定 `--symbol` 但未提供 symbolname 值，the ideacli shall 显示命令行用法提示并以非零退出码退出。
+    - 验收条件：[执行 `ideacli --symbol`（无值）] → [stderr 输出命令行用法错误提示，进程以非零退出码结束]
+
+### **5.4.2 交互流程**
+
+```plantuml
+@startuml
+actor "CLI 用户" as User
+participant "ideacli" as CLI
+participant "TradingView" as TV
+
+User -> CLI : 执行 ideacli --symbol <symbolname>
+CLI -> TV : 请求 Symbol Ideas 页面 (/symbols/<symbolname>/ideas/)
+TV --> CLI : 返回 Symbol Ideas 页面数据
+CLI -> CLI : 解析提取该 symbol 最新 N 条 Idea 信息
+CLI --> User : 终端输出格式化列表
+@enduml
+```
+
+### **5.4.3 异常场景**
+
+1. **symbol 不存在**
+   - 触发条件：指定的 symbolname 在 TradingView 上不存在（页面返回 404 或无数据）
+   - 系统行为：捕获错误，识别为 symbol 不存在场景
+   - 用户感知：stderr 输出 "Symbol not found: <symbolname>"，退出码 1
+
+2. **symbol Ideas 页面无可发布 Ideas**
+   - 触发条件：指定 symbol 的 Ideas 页面存在但无任何 Trading Idea
+   - 系统行为：返回空列表，正常退出
+   - 用户感知：终端无列表输出（空结果），退出码 0
+
+3. **symbol Ideas 页面网络连接失败**
+   - 触发条件：用户设备无网络连接或 TradingView Symbol Ideas 页面服务器不可达
+   - 系统行为：捕获网络错误，不进行重试超过 2 次
+   - 用户感知：stderr 输出 "Network error: Unable to connect to TradingView."，退出码 2
+
+4. **symbol Ideas 页面解析失败**
+   - 触发条件：TradingView Symbol Ideas 页面结构发生变更，导致 DOM 解析或嵌入 JSON 解析无法获取预期字段
+   - 系统行为：捕获解析错误，记录失败原因
+   - 用户感知：stderr 输出 "Parsing error: Unable to extract data from symbol ideas page."，退出码 3
+
+5. **symbol 可用数据不足请求条数**
+   - 触发条件：指定 symbol 的 Trading Idea 数量少于 `--count` 指定数量（或默认 5 条）
+   - 系统行为：输出该 symbol 实际可获取的所有条目
+   - 用户感知：终端输出少于请求数量的记录，不报错，退出码 0
+
+## **5.5 按 --news 抓取顶级外汇新闻**
+
+### **5.5.1 业务规则**
+
+1. **--news 选项定义**：When 用户在 CLI 命令中指定 `--news`（或缩写 `-n`），the ideacli shall 将数据抓取目标从全局 Ideas 栏目切换为顶级外汇新闻，数据来源为 `https://www.tradingview.com/news-flow/?priority=top_stories&market=forex`。
+   - 验收条件：[执行 `ideacli --news`] → [抓取 `https://www.tradingview.com/news-flow/?priority=top_stories&market=forex` 上的顶级外汇新闻，而非全局 Ideas 栏目]
+
+2. **-n 缩写支持**：Where 用户使用 `-n` 缩写代替 `--news`，the ideacli shall 将其等价处理为 `--news` 选项。
+   - 验收条件：[执行 `ideacli -n`] → [行为与执行 `ideacli --news` 完全一致]
+
+3. **--news 为布尔标志**：The ideacli shall 将 `--news` 选项定义为布尔标志参数，不需要参数值。
+   - 验收条件：[执行 `ideacli --news`] → [无需附加参数值，直接触发新闻抓取]
+
+4. **--news 与 --author 互斥**：If 用户同时指定 `--news` 和 `--author`，the ideacli shall 显示互斥错误提示并以非零退出码退出。
+   - 验收条件：[执行 `ideacli --news --author JohnDoe`] → [stderr 输出互斥参数错误提示，进程以非零退出码结束]
+
+5. **--news 与 --symbol 互斥**：If 用户同时指定 `--news` 和 `--symbol`，the ideacli shall 显示互斥错误提示并以非零退出码退出。
+   - 验收条件：[执行 `ideacli --news --symbol NASDAQ-AAPL`] → [stderr 输出互斥参数错误提示，进程以非零退出码结束]
+
+6. **未指定 --news 时的行为保持**：Where 用户未指定 `--news` 选项，the ideacli shall 保持与原有行为完全一致，即抓取全局 Ideas 栏目的最新 Trading Ideas。
+   - 验收条件：[执行 `ideacli`（不带 --news）] → [行为与原有版本一致，抓取 `https://www.tradingview.com/ideas/` 的最新 Ideas]
+
+7. **默认抓取数量**：When 用户指定 `--news` 但未指定 `--count`，the ideacli shall 默认抓取最近 5 条顶级外汇新闻。
+   - 验收条件：[执行 `ideacli --news`] → [输出列表包含最多 5 条外汇新闻记录]
+
+8. **--count 选项控制**：When 用户同时指定 `--news` 和 `--count <n>`，the ideacli shall 抓取最近 n 条顶级外汇新闻。
+   - 验收条件：[执行 `ideacli --news --count 10`] → [输出列表包含最多 10 条外汇新闻记录]
+
+9. **输出格式一致**：When 指定 `--news` 时，the ideacli shall 以与 Ideas 输出风格一致的格式输出新闻结果，包括序号、标题（可点击超链接）、来源和发布时间。
+   - 验收条件：[执行 `ideacli --news`] → [每条新闻记录的输出格式包含序号、标题超链接、来源和发布时间，与 Ideas 输出风格一致]
+
+10. **时间排序规则**：When 指定 `--news` 时，the ideacli shall 按发布时间由近至远对新闻结果排序，序号 1 为最新。
+    - 验收条件：[执行 `ideacli --news`] → [序号 1 的发布时间 >= 序号 2 的发布时间 >= ... >= 序号 N 的发布时间]
+
+11. **数据完整性**：When 指定 `--news` 时，the ideacli shall 为每条外汇新闻提取完整的标题、来源、发布时间和详情页 URL。
+    - 验收条件：[按 --news 抓取成功] → [每条记录的标题、来源、发布时间、详情页 URL 均非空]
+
+12. **禁止项**：The ideacli 禁止对新闻标题进行任何修改、摘要或截断处理。
+    - 验收条件：[输出结果中的新闻标题] → [与 TradingView 原始标题完全一致，不截断不修改]
+
+### **5.5.2 交互流程**
+
+```plantuml
+@startuml
+actor "CLI 用户" as User
+participant "ideacli" as CLI
+participant "TradingView" as TV
+
+User -> CLI : 执行 ideacli --news
+CLI -> TV : 请求 News Flow 页面 (/news-flow/?priority=top_stories&market=forex)
+TV --> CLI : 返回 News Flow 页面数据
+CLI -> CLI : 解析提取最新 N 条外汇新闻信息
+CLI --> User : 终端输出格式化新闻列表
+@enduml
+```
+
+### **5.5.3 异常场景**
+
+1. **News Flow 页面网络连接失败**
+   - 触发条件：用户设备无网络连接或 TradingView News Flow 页面服务器不可达
+   - 系统行为：捕获网络错误，不进行重试超过 2 次
+   - 用户感知：stderr 输出 "Network error: Unable to connect to TradingView."，退出码 2
+
+2. **News Flow 页面解析失败**
+   - 触发条件：TradingView News Flow 页面结构发生变更，导致 DOM 解析或嵌入 JSON 解析无法获取预期字段
+   - 系统行为：捕获解析错误，记录失败原因
+   - 用户感知：stderr 输出 "Parsing error: Unable to extract data from news flow page."，退出码 3
+
+3. **可用新闻数据不足请求条数**
+   - 触发条件：News Flow 页面中可抓取的外汇新闻数量少于 `--count` 指定数量（或默认 5 条）
+   - 系统行为：输出实际可获取的所有条目
+   - 用户感知：终端输出少于请求数量的记录，不报错，退出码 0
+
 ---
 
 # **6. 数据约束**
@@ -330,6 +505,23 @@ CLI --> User : 终端输出格式化列表
 
 ## **6.3 CLI 参数**
 
-1. **--author**：可选参数，类型为字符串，指定抓取目标作者的 TradingView 用户名。未指定时，抓取全局最新 Ideas；指定时，抓取该作者主页的最新 Ideas。值不可为空字符串。
-2. **--count**：可选参数，类型为正整数，默认值 5，取值范围 1-20。控制抓取并输出的 Trading Idea 条数。无论是否指定 `--author`，`--count` 均生效。
-3. **--no-link**：可选标志参数，禁用 OSC8 超链接，以纯文本形式输出。
+1. **--author**：可选参数，类型为字符串，指定抓取目标作者的 TradingView 用户名。未指定时，抓取全局最新 Ideas；指定时，抓取该作者主页的最新 Ideas。值不可为空字符串。与 `--symbol`、`--news` 互斥，不可同时指定。
+2. **--symbol**：可选参数，缩写 `-s`，类型为字符串，指定抓取目标 symbol 的名称（如 `NASDAQ-AAPL`）。未指定时，抓取全局最新 Ideas；指定时，抓取该 symbol 的最新 Ideas。值不可为空字符串。与 `--author`、`--news` 互斥，不可同时指定。
+3. **--news**：可选标志参数，缩写 `-n`，布尔类型，无需参数值。指定时，抓取顶级外汇新闻。与 `--author`、`--symbol` 互斥，不可同时指定。
+4. **--count**：可选参数，类型为正整数，默认值 5，取值范围 1-20。控制抓取并输出的条数。无论是否指定 `--author`、`--symbol` 或 `--news`，`--count` 均生效。
+5. **--no-link**：可选标志参数，禁用 OSC8 超链接，以纯文本形式输出。
+
+## **6.4 Forex News**
+
+1. **title**：外汇新闻的完整标题，必填，不可为空字符串，不可截断，长度无上限。
+2. **source**：新闻来源名称（如 "Reuters"、"Bloomberg"、"ForexLive" 等），必填，不可为空字符串。
+3. **publishedTime**：外汇新闻的发布时间，必填，用于判断显示格式（与 Trading Idea 的 publishedTime 格式规则一致，参见 6.1）。
+4. **detailUrl**：外汇新闻详情页的完整 URL，必填，格式为 `https://www.tradingview.com/...` 开头的有效 HTTPS 链接。
+5. **index**：序号，必填，取值范围 1-N（N 为实际返回条数），1 为最新发布。
+
+## **6.5 News CLI 输出行**
+
+1. **序号列**：固定宽度，右对齐或左对齐均可，取值 1-N。
+2. **标题列**：显示外汇新闻的 title，完整不截断，在支持 OSC8 的终端中为可点击超链接（链接目标为 detailUrl）。
+3. **来源列**：显示 source，为纯文本（非超链接）。
+4. **时间列**：显示 publishedTime，格式依据发布时间与当前时间的关系决定（参见 6.1 中 publishedTime 约束）。

@@ -1,13 +1,19 @@
-import type { TradingIdea } from "../types/index.js";
+import type { TradingIdea, ForexNews } from "../types/index.js";
 import { fetchIdeas as fetchIdeasFromApi } from "../fetcher/apiFetcher.js";
 import { fetchIdeas as fetchIdeasFromDom } from "../fetcher/domFetcher.js";
 import { fetchIdeasByAuthor } from "../fetcher/authorFetcher.js";
+import { fetchIdeasBySymbol } from "../fetcher/symbolFetcher.js";
+import { fetchForexNews } from "../fetcher/newsFetcher.js";
 
-export async function fetchIdeas(count: number = 5, authorName?: string): Promise<TradingIdea[]> {
+export async function fetchIdeas(count: number = 5, authorName?: string, symbolName?: string): Promise<TradingIdea[]> {
+  if (symbolName) {
+    const ideas = await fetchIdeasBySymbol(symbolName, count);
+    return validateAndSort(ideas, count);
+  }
+
   if (authorName) {
     const ideas = await fetchIdeasByAuthor(authorName, count);
-    const result = validateAndSort(ideas, count);
-    return result;
+    return validateAndSort(ideas, count);
   }
 
   try {
@@ -17,6 +23,10 @@ export async function fetchIdeas(count: number = 5, authorName?: string): Promis
     const ideas = await fetchIdeasFromDom(count);
     return validateAndSort(ideas, count);
   }
+}
+
+export async function fetchNews(count: number = 10): Promise<ForexNews[]> {
+  return fetchForexNews(count);
 }
 
 function validateAndSort(ideas: TradingIdea[], count: number): TradingIdea[] {

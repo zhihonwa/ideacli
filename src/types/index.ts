@@ -8,6 +8,14 @@ export interface TradingIdea {
   readonly detailUrl: string;
 }
 
+export interface ForexNews {
+  readonly index: number;
+  readonly title: string;
+  readonly source: string;
+  readonly publishedTime: string;
+  readonly detailUrl: string;
+}
+
 export interface IdeaApiRequest {
   sort: string;
   page: number;

@@ -1,14 +1,14 @@
 # ideacli 编码实施任务列表
 
 > 基于 spec.md 需求规格与 design.md 技术设计生成
-> 项目：ideacli — 轻量级 CLI 工具，提取 TradingView Ideas 栏目最新发帖信息
-> 更新时间：2026-04-27 — 标注所有已完成任务，补充 --author / 代理 / 时间格式变更相关任务
+> 项目：ideacli — 軽量级 CLI 工具，提取 TradingView Ideas 栏目最新发帖信息
+> 更新时间：2026-05-07 — 新增 --news 外汇新闻功能，增量更新任务列表
 
 ---
 
 ## 1. 项目初始化与基础配置
 
-- [x] 初始化 package.json，配置项目元信息：name 为 `ideacli`，version 为 `1.0.0`，type 为 `module`，engines 为 `node >= 18.0.0`，bin 指向 `./dist/main.js`，files 为 `["dist"]`
+- [x] 初始化 package.json，配置项目元信息：name 为 `ideacli`，version 为 `1.0.2`，type 为 `module`，engines 为 `node >= 18.0.0`，bin 指向 `./dist/main.js`，files 为 `["dist"]`
 - [x] 安装运行时依赖：`undici`（^6.x）、`cheerio`（^1.0）、`commander`（^12.x）、`picocolors`（^1.x）
 - [x] 安装开发依赖：`typescript`（^5.x）、`tsup`（^8.x）、`vitest`（^2.x）、`@types/node`
 - [x] 创建 tsconfig.json，配置 target 为 `ES2022`，module 为 `ESNext`，moduleResolution 为 `bundler`，strict 为 true，outDir 为 `./dist`，rootDir 为 `./src`
@@ -158,112 +158,297 @@
 
 ## 11. --author 作者过滤功能
 
-- [x] 在 `src/fetcher/domFetcher.ts` 中实现 `fetchIdeasByAuthor(authorName, count)` 函数：
-  - 作者主页验证：访问 `https://www.tradingview.com/u/<authorName>/`，HTTP 404 抛出 `ParsingError`：`Author "<authorName>" not found on TradingView.`
-  - SSR 数据验证：解析作者主页 `<script>` 标签中包含 `"username"` 和 `"statistics"` 的 JSON，验证 `ssrData.username` 字段存在
-  - SSR 数据中无 `username` → 抛出 `ParsingError`：作者不存在
+- [x] 创建 `src/fetcher/authorFetcher.ts`，实现纯 HTTP API 方案的 `fetchIdeasByAuthor(authorName, count)` 函数：
+  - 构造 API URL：`GET /api/v1/ideas/?by=<authorName>&page=1&per_page=<count>&locale=en`
+  - HTTP 404 → 抛出 `ParsingError`：`Author "<authorName>" not found on TradingView.`
   - 非 200 响应 → 抛出 `NetworkError`
-- [x] 实现多页获取与过滤逻辑：
-  - 从全局 `/ideas/` 页面逐页获取数据（最多 `MAX_PAGES_FOR_AUTHOR`（5）页）
-  - 每页提取后立即按 `authorName` 过滤，累加到结果集
-  - 使用 `Set<detailUrl>` 对结果去重，避免重复
-  - 结果数量 ≥ `count` 时提前终止
-- [x] 实现结果排序与空结果处理：
-  - 按 `publishedTimestamp` 降序排序，截取前 `count` 条
-  - 过滤后无任何结果时抛出 `ParsingError`：`No ideas found for author "<authorName>."`
+  - 解析 JSON 响应，提取 results 数组映射为 `TradingIdea[]`
+  - 空结果 → 抛出 `ParsingError`：`No ideas found for author "<authorName>."`
 
-**验收标准**：指定 `--author` 时验证作者存在并返回该作者的 Ideas 列表；作者不存在时抛出 ParsingError；结果按时间降序排列且无重复；空结果抛出 ParsingError
+**验收标准**：指定 `--author` 时返回该作者的 Ideas 列表；作者不存在时抛出 ParsingError；结果按 API 返回顺序排列；空结果抛出 ParsingError
 
-**依赖**：任务 9（DOM 获取模块）、任务 10（代理支持模块）
+**依赖**：任务 2（类型定义与错误模型）、任务 5（时间格式化）、任务 10（代理支持模块）
 
 ---
 
-## 12. 业务逻辑编排模块
+## 12. --symbol symbol Ideas 获取功能
+
+- [x] 创建 `src/fetcher/symbolFetcher.ts`，实现纯 HTTP API 方案的 `fetchIdeasBySymbol(symbolName, count)` 函数：
+  - 构造 API URL：`GET /api/v1/ideas/?sort=recent&symbol=<symbolName>&page=1&per_page=<count>&locale=en`
+  - HTTP 404 → 抛出 `ParsingError`：`Symbol "<symbolName>" not found on TradingView.`
+  - 非 200 响应 → 抛出 `NetworkError`
+  - 解析 JSON 响应，提取 results 数组映射为 `TradingIdea[]`
+  - 空结果 → 抛出 `ParsingError`：`No ideas found for symbol "<symbolName>."`
+
+**验收标准**：指定 `--symbol` 时返回该 symbol 的 Ideas 列表；symbol 不存在时抛出 ParsingError（404）；非 200 抛出 NetworkError；空结果抛出 ParsingError
+
+**依赖**：任务 2（类型定义与错误模型）、任务 5（时间格式化）、任务 10（代理支持模块）
+
+---
+
+## 13. 业务逻辑编排模块
 
 - [x] 创建 `src/core/ideaService.ts`，实现业务编排逻辑：
-  - `fetchIdeas(count, authorName?)` 方法：指定 `authorName` 时调用 `domFetcher.fetchIdeasByAuthor(authorName, count)`；未指定时先尝试 API 方案，若抛出异常则降级到 DOM 方案；若两者均失败，则向上抛出对应错误
+  - `fetchIdeas(count, authorName?, symbolName?)` 方法：指定 `symbolName` 时调用 `fetchIdeasBySymbol`；指定 `authorName` 时调用 `fetchIdeasByAuthor`；均未指定时先尝试 API 方案，若抛出异常则降级到 DOM 方案；若两者均失败，则向上抛出对应错误
+  - 优先级：symbol → author → 默认（API 优先 + DOM fallback）
   - `validateAndSort(ideas, count)` 内部函数：按发布时间降序排列，重新分配 index（1 为最新），截取前 count 条
   - 数据不足 count 条时不报错，返回实际获取的数量（退出码 0）
 
-**验收标准**：指定 authorName 时调用 fetchIdeasByAuthor；未指定时 API 成功返回 API 数据，API 失败降级到 DOM；两者均失败抛出错误；返回数据按时间降序排列
+**验收标准**：指定 symbolName 时调用 fetchIdeasBySymbol；指定 authorName 时调用 fetchIdeasByAuthor；均未指定时 API 成功返回 API 数据，API 失败降级到 DOM；两者均失败抛出错误；返回数据按时间降序排列
 
-**依赖**：任务 8（API 获取模块）、任务 9（DOM 获取模块）、任务 11（作者过滤功能）
+**依赖**：任务 8（API 获取模块）、任务 9（DOM 获取模块）、任务 11（作者过滤功能）、任务 12（symbol 获取功能）
 
 ---
 
-## 13. CLI 入口与流程编排
+## 14. CLI 入口与流程编排
 
 - [x] 创建 `src/cli/main.ts`，实现 CLI 入口：
-  - 使用 commander 定义命令：支持 `--author` / `-a` 选项（指定作者用户名）、`--count` / `-c` 选项（默认 5，范围 1-20）、`--no-link` 选项（禁用 OSC8）、`--help` / `-h`、`--version` / `-v`
-  - 主流程编排：解析参数 → 检测终端 OSC8 能力 → 调用 ideaService.fetchIdeas(count, author) → 调用 ideaFormatter.formatIdeas(ideas, osc8Supported, noLink) → 输出到 stdout → exit(0)
+  - 使用 commander 定义命令：支持 `--author` / `-a` 选项（指定作者用户名）、`--symbol` / `-s` 选项（指定 symbol 名称）、`--count` / `-c` 选项（默认 5，范围 1-20）、`--no-link` 选项（禁用 OSC8）、`--help` / `-h`、`--version` / `-v`
+  - 主流程编排：解析参数 → 互斥校验 → 检测终端 OSC8 能力 → 调用 ideaService.fetchIdeas(count, author, symbol) → 调用 ideaFormatter.formatIdeas(ideas, osc8Supported, noLink) → 输出到 stdout → exit(0)
   - `--no-link` 选项传入时，强制 noLink 为 true
+- [x] 实现 `--author` 与 `--symbol` 互斥校验：若两者同时指定，stderr 输出 `"Parsing error: --author and --symbol are mutually exclusive."`，抛出 ParsingError
 - [x] 实现全局错误处理：
   - `IdeaCliError` 捕获：stderr 输出错误消息，按 exitCode 退出
   - 未知异常捕获：stderr 输出 `"Unexpected error: ${error.message}"`，exit(1)
   - 注册 `process.on('uncaughtException')` 和 `process.on('unhandledRejection')` 兜底处理
 - [x] 确保正常数据输出到 stdout，错误信息输出到 stderr
 
-**验收标准**：运行 `ideacli` 输出 5 条最新 Idea 列表；`ideacli --author JohnDoe` 输出指定作者的 Ideas；`ideacli -a JohnDoe -c 3` 输出 3 条；`--no-link` 输出纯文本格式；网络错误时 exit(2)；解析错误时 exit(3)；成功时 exit(0)
+**验收标准**：运行 `ideacli` 输出 5 条最新 Idea 列表；`ideacli --author JohnDoe` 输出指定作者的 Ideas；`ideacli --symbol NASDAQ-AAPL` 输出指定 symbol 的 Ideas；`ideacli -s NASDAQ-AAPL` 与 `--symbol` 行为一致；`ideacli --author JohnDoe --symbol AAPL` 输出互斥错误并 exit(3)；`ideacli -a JohnDoe -c 3` 输出 3 条；`--no-link` 输出纯文本格式；网络错误时 exit(2)；解析错误时 exit(3)；成功时 exit(0)
 
-**依赖**：任务 3（终端检测）、任务 6（列表格式化）、任务 12（业务逻辑编排）
+**依赖**：任务 3（终端检测）、任务 6（列表格式化）、任务 13（业务逻辑编排）
 
 ---
 
-## 14. 单元测试
+## 15. 单元测试
 
 - [x] 创建 `tests/osc8.test.ts`：测试 OSC8 超链接构造——open、close、link 函数输出格式正确；空文本、特殊字符 URL 处理
 - [x] 创建 `tests/detector.test.ts`：测试终端 OSC8 支持检测——各环境变量组合（iTerm2、WezTerm、Windows Terminal、GNOME Terminal、screen/tmux、未知终端）返回值正确
 - [x] 创建 `tests/timeFormatter.test.ts`：测试时间格式化——当天发布返回 `"Xhrs"`/`"1hr"` 格式；超过 24 小时返回 `"Xdays"`/`"1day"` 格式；边界情况（0 小时、跨月、1 天）
 - [x] 创建 `tests/ideaFormatter.test.ts`：测试列表格式化——OSC8 模式输出包含超链接序列；降级模式输出包含纯文本 URL；`--no-link` 选项输出纯文本；标题不截断；序号正确；空列表处理
 - [x] 创建 `tests/retry.test.ts`：测试重试策略——首次成功不重试；失败后按指数退避重试；3 次均失败抛出 NetworkError；maxRetries=0 不重试
+- [ ] 创建 `tests/authorFetcher.test.ts`：测试 author Ideas 获取——成功获取返回 TradingIdea 数组；404 响应抛出 ParsingError（作者不存在）；非 200 响应抛出 NetworkError；空结果抛出 ParsingError；使用 vitest vi.fn() mock undici fetch
+- [ ] 创建 `tests/symbolFetcher.test.ts`：测试 symbol Ideas 获取——成功获取返回 TradingIdea 数组；404 响应抛出 ParsingError（symbol 不存在）；非 200 响应抛出 NetworkError；空结果抛出 ParsingError；使用 vitest vi.fn() mock undici fetch
 
-**验收标准**：所有 30 个测试通过；覆盖正常路径和异常路径；关键边界条件有测试用例
+**验收标准**：所有单元测试通过（含 authorFetcher 和 symbolFetcher 测试）；覆盖正常路径和异常路径；关键边界条件有测试用例
 
-**依赖**：任务 3-10（所有功能模块）
+**依赖**：任务 3-12（所有功能模块）
 
 ---
 
-## 15. .exe 编译
+## 16. .exe 编译与 CI/CD
 
-- [x] 使用 `pkg` 将项目编译为独立 `.exe` 可执行文件：
-  - 编译目标：`node22-win-x64`
+- [x] 使用 `@yao-pkg/pkg` 将项目编译为独立 `.exe` 可执行文件：
+  - 编译目标：`node20-win-x64`
   - 输出文件：`ideacli.exe`
   - 确保 `.exe` 可独立运行，无需 Node.js 运行时
+- [x] 配置 GitHub Actions release workflow（`.github/workflows/release.yml`）：
+  - 触发条件：push tag `v*`
+  - 流程：checkout → setup Node.js 20 → npm ci → npm test → npm run build → 编译 .exe → 创建 GitHub Release（附带 dist/ideacli.exe 和 dist/main.js）
 
-**验收标准**：生成的 `ideacli.exe` 在 Windows 上可直接运行并输出正确的 Ideas 列表
+**验收标准**：生成的 `ideacli.exe` 在 Windows 上可直接运行并输出正确的 Ideas 列表；GitHub Actions workflow 配置正确
 
-**依赖**：任务 13（CLI 入口）
+**依赖**：任务 14（CLI 入口）
 
 ---
 
-## 16. 集成测试与端到端验证
+## 17. 集成测试与端到端验证
 
 - [ ] 构建项目：执行 `npx tsup` 构建产出 dist/main.js，验证 shebang 行正确
 - [ ] 本地全局链接测试：执行 `npm link` 后在终端运行 `ideacli`，验证输出 5 条最新 Trading Idea 列表
 - [ ] 验证 `--author` 功能：运行 `ideacli --author <realUser>`，验证输出指定作者的 Ideas 列表
 - [ ] 验证 `--author` 简写：运行 `ideacli -a <realUser>`，验证与 `--author` 行为一致
+- [ ] 验证 `--symbol` 功能：运行 `ideacli --symbol <realSymbol>`（如 `NASDAQ-AAPL`），验证输出指定 symbol 的 Ideas 列表
+- [ ] 验证 `--symbol` 简写：运行 `ideacli -s <realSymbol>`，验证与 `--symbol` 行为一致
+- [ ] 验证 symbol 不存在：运行 `ideacli --symbol INVALID-SYMBOL`，验证 stderr 输出 `Symbol "INVALID-SYMBOL" not found` 且 exit(3)
+- [ ] 验证 `--author` 与 `--symbol` 互斥：运行 `ideacli --author JohnDoe --symbol AAPL`，验证 stderr 输出互斥错误且 exit(3)
 - [ ] 验证作者不存在：运行 `ideacli --author NonExistentUser`，验证 stderr 输出 `Author "NonExistentUser" not found` 且 exit(3)
 - [ ] 验证 OSC8 超链接：在支持 OSC8 的终端（iTerm2/Windows Terminal）中运行，点击标题和作者超链接可跳转
 - [ ] 验证降级输出：在不支持 OSC8 的终端或使用 `--no-link` 选项时，输出纯文本格式含 URL
-- [ ] 验证 CLI 选项：`ideacli --count 3` 输出 3 条；`ideacli --help` 显示帮助（含 --author）；`ideacli --version` 显示版本号
+- [ ] 验证 CLI 选项：`ideacli --count 3` 输出 3 条；`ideacli --help` 显示帮助（含 --author、--symbol）；`ideacli --version` 显示版本号 1.0.2
 - [ ] 验证代理支持：设置 `HTTPS_PROXY` 环境变量后运行，验证请求走代理通道
 - [ ] 验证错误处理：断网场景下运行 exit(2) 并 stderr 输出网络错误；TradingView 页面结构变更场景 exit(3)
 - [ ] 验证性能：正常网络下从命令启动到输出完成不超过 15 秒
-- [ ] 验证跨平台：在 Windows、macOS、Linux 上分别测试运行正常
 
-**验收标准**：构建成功且产出文件可执行；实际运行输出符合 spec.md 所有核心能力要求（含 --author）；错误场景退出码和错误消息符合 spec.md 4.2/4.4 节约束；性能满足 15 秒内完成
+**验收标准**：构建成功且产出文件可执行；实际运行输出符合 spec.md 所有核心能力要求（含 --author、--symbol）；互斥参数校验正确；错误场景退出码和错误消息符合 spec.md 4.2/4.4 节约束；性能满足 15 秒内完成
 
-**依赖**：任务 13（CLI 入口）、任务 14（单元测试）
+**依赖**：任务 14（CLI 入口）、任务 15（单元测试）
 
 ---
 
-## 17. 最终收尾
+## 18. 代码完善与模块导出
 
-- [ ] 确认所有 spec.md 需求均已映射到任务并实现：数据抓取（5 条、时间排序、数据完整性）、终端格式化输出（OSC8 超链接、降级处理、标题不截断）、按作者抓取（--author 选项、作者验证、多页过滤去重）、错误处理（语义化退出码、stderr 输出）
-- [ ] 确认所有 design.md 模块均已实现：CLI 入口层、业务逻辑层、数据获取层（API + DOM fallback + fetchIdeasByAuthor）、终端输出层、终端能力检测、代理支持
-- [ ] 确认时间格式已更新为 Xhrs/Xhr 和 Xdays/Xday 格式
+- [ ] 更新 `src/fetcher/index.ts`，补充导出 `fetchIdeasBySymbol`（当前仅导出 retry、apiFetcher、domFetcher 的内容，缺少 authorFetcher 和 symbolFetcher 的导出）
+- [ ] 确认 `src/core/index.ts` 正确导出 `fetchIdeas` 函数
+
+**验收标准**：`src/fetcher/index.ts` 导出所有 fetcher 模块公开函数；TypeScript 编译无错误
+
+**依赖**：任务 12（symbolFetcher）、任务 13（ideaService）
+
+---
+
+## 19. 文档更新
+
+- [ ] 更新 `README.md`：
+  - Features 中添加 `--author` 和 `--symbol` 选项说明
+  - Options 表格中添加 `--author` / `-a` 和 `--symbol` / `-s` 行
+  - Examples 中添加 `ideacli --author JohnDoe`、`ideacli --symbol NASDAQ-AAPL`、`ideacli -s BINANCE-BTCUSDT` 示例
+  - Project Structure 中添加 `authorFetcher.ts` 和 `symbolFetcher.ts`
+- [ ] 确认 README 中时间格式描述与实际实现一致（Xhrs/Xhr 和 Xdays/Xday）
+- [ ] 确认 README 中版本号与 package.json 一致（1.0.2）
+
+**验收标准**：README 准确反映当前 v1.0.2 的所有功能（含 --author、--symbol）；Options 表格完整；示例可执行；Project Structure 包含所有源文件
+
+**依赖**：任务 14（CLI 入口）
+
+---
+
+## 20. ForexNews 类型定义
+
+- [ ] 在 `src/types/index.ts` 中新增 `ForexNews` 接口（readonly index, title, source, publishedAt, publishedTime, detailUrl）
+
+**验收标准**：`ForexNews` 接口定义正确，TypeScript 编译无错误，字段均为 readonly
+
+**依赖**：任务 2（类型定义与错误模型）
+
+---
+
+## 21. newsFetcher 外汇新闻获取模块
+
+- [ ] 创建 `src/fetcher/newsFetcher.ts`，实现 `fetchForexNews(count)` 函数：
+  - 构造请求 URL：`https://www.tradingview.com/news-flow/?priority=top_stories&market=forex`
+  - 使用 undici fetch 发送 GET 请求（携带 API_HEADERS，注入 getDispatcher()，15 秒超时，带 retryRequest）
+  - 首选解析：使用 cheerio 加载 HTML，定位 `<script id="__NEXT_DATA__">` 标签，解析嵌入 JSON，提取新闻列表
+  - 降级解析：若嵌入 JSON 提取失败，使用 DOM 选择器匹配新闻卡片元素
+  - 映射为 `ForexNews[]`：name → title, provider/source_short → source（fallback "TradingView"）, date_timestamp → publishedAt/publishedTime, url/chart_url → detailUrl
+  - 按发布时间降序排序，截取前 count 条，重新分配序号
+  - 解析失败抛出 `ParsingError`：`Unable to extract data from news flow page.`
+  - 网络失败抛出 `NetworkError`
+
+**验收标准**：能从 TradingView News Flow 页面提取至少 5 条外汇新闻；每条数据的 title、source、publishedTime、detailUrl 均非空；嵌入 JSON 解析失败时降级到 DOM 解析；两者均失败时抛出 ParsingError；网络失败抛出 NetworkError
+
+**依赖**：任务 2（类型定义）、任务 5（时间格式化）、任务 7（重试策略）、任务 10（代理支持）、任务 20（ForexNews 类型）
+
+---
+
+## 22. newsFormatter 新闻格式化模块
+
+- [ ] 创建 `src/formatter/newsFormatter.ts`，实现 `formatNews(news, osc8Supported, noLink)` 函数：
+  - 添加标题行 `"Top Forex News:"` 后空一行
+  - 支持 OSC8 时：每行格式为 `{index}. {osc8Link(title, detailUrl)}  {source} · {publishedTime}`
+  - 不支持 OSC8 时（降级格式）：每行格式为 `{index}. {title}\n   {detailUrl}\n   {source} · {publishedTime}`
+  - 序号从 1 到 N，标题完整不截断
+- [ ] 处理 `--no-link` 选项的降级输出逻辑（与 OSC8 不支持时的格式一致）
+
+**验收标准**：OSC8 模式下标题为可点击超链接，来源为纯文本；降级模式下 URL 以纯文本显示；输出包含标题行 "Top Forex News:"；标题不截断；序号正确
+
+**依赖**：任务 20（ForexNews 类型）、任务 4（OSC8 模块）、任务 5（时间格式化模块）
+
+---
+
+## 23. 业务逻辑编排更新（--news 支持）
+
+- [ ] 更新 `src/core/ideaService.ts`，新增 `news` 参数并调整优先级分发逻辑：
+  - 函数签名扩展为 `fetchData(count, authorName?, symbolName?, news?)`
+  - 优先级：news → symbol → author → 默认（API + DOM fallback）
+  - `news` 为 true 时调用 `newsFetcher.fetchForexNews(count)`
+  - 返回类型为 `TradingIdea[] | ForexNews[]`
+- [ ] 更新 `src/core/index.ts` 导出
+
+**验收标准**：指定 news 时调用 fetchForexNews；未指定 news 时行为与原有版本完全一致；优先级分发正确
+
+**依赖**：任务 13（业务逻辑编排）、任务 21（newsFetcher）
+
+---
+
+## 24. CLI 入口更新（--news 选项）
+
+- [ ] 更新 `src/cli/main.ts`，新增 `--news` / `-n` 选项：
+  - 使用 commander 添加 `--news` 选项（布尔标志，无需参数值），缩写 `-n`
+  - 更新互斥校验逻辑：`--news` 与 `--author` 互斥、`--news` 与 `--symbol` 互斥
+  - 互斥错误消息：`Parsing error: --news and --author are mutually exclusive. Please specify only one.` / `--news and --symbol are mutually exclusive.`
+  - 主流程编排：根据 `options.news` 判断调用 ideaService 还是 newsFetcher + newsFormatter
+  - 当 `--news` 时，调用 `newsFetcher.fetchForexNews(count)` → `formatNews(news, osc8Supported, noLink)` → stdout
+  - 非 `--news` 时，保持原有流程不变
+
+**验收标准**：运行 `ideacli --news` 输出外汇新闻列表；`ideacli -n` 行为与 `--news` 一致；`ideacli --news --author JohnDoe` 输出互斥错误并 exit(3)；`ideacli --news --symbol AAPL` 输出互斥错误并 exit(3)；`ideacli --news -c 3` 输出 3 条新闻；`--no-link` 输出纯文本格式
+
+**依赖**：任务 14（CLI 入口）、任务 21（newsFetcher）、任务 22（newsFormatter）、任务 23（业务逻辑更新）
+
+---
+
+## 25. newsFetcher 单元测试
+
+- [ ] 创建 `tests/newsFetcher.test.ts`：测试外汇新闻获取——成功获取返回 ForexNews 数组；网络错误抛出 NetworkError；解析失败抛出 ParsingError；使用 vitest vi.fn() mock undici fetch 和 cheerio
+
+**验收标准**：newsFetcher 所有单元测试通过；覆盖正常路径和异常路径
+
+**依赖**：任务 21（newsFetcher）
+
+---
+
+## 26. newsFormatter 单元测试
+
+- [ ] 创建 `tests/newsFormatter.test.ts`：测试新闻列表格式化——OSC8 模式输出包含标题超链接和来源纯文本；降级模式输出包含纯文本 URL；`--no-link` 选项输出纯文本；标题不截断；序号正确；空列表处理
+
+**验收标准**：newsFormatter 所有单元测试通过；格式化输出与 design.md 5.7 节示例一致
+
+**依赖**：任务 22（newsFormatter）
+
+---
+
+## 27. 模块导出更新
+
+- [ ] 更新 `src/fetcher/index.ts`，补充导出 `fetchForexNews`
+- [ ] 更新 `src/formatter/index.ts`，补充导出 `formatNews`
+
+**验收标准**：`src/fetcher/index.ts` 导出包含 fetchForexNews；`src/formatter/index.ts` 导出包含 formatNews；TypeScript 编译无错误
+
+**依赖**：任务 21（newsFetcher）、任务 22（newsFormatter）
+
+---
+
+## 28. --news 集成测试
+
+- [ ] 验证 `--news` 功能：运行 `ideacli --news`，验证输出顶级外汇新闻列表
+- [ ] 验证 `-n` 缩写：运行 `ideacli -n`，验证与 `--news` 行为一致
+- [ ] 验证 `--news` 与 `--author` 互斥：运行 `ideacli --news --author JohnDoe`，验证 stderr 输出互斥错误且 exit(3)
+- [ ] 验证 `--news` 与 `--symbol` 互斥：运行 `ideacli --news --symbol AAPL`，验证 stderr 输出互斥错误且 exit(3)
+- [ ] 验证 `--news --count 3`：输出 3 条新闻
+- [ ] 验证 OSC8 超链接：在支持 OSC8 的终端中运行，标题为可点击超链接，来源为纯文本
+- [ ] 验证降级输出：使用 `--no-link` 选项时，输出纯文本格式含 URL
+- [ ] 验证新闻列表标题行：输出首行应为 "Top Forex News:"
+
+**验收标准**：`--news` 所有集成测试场景通过；互斥参数校验正确；输出格式符合 design.md 5.7 节规范
+
+**依赖**：任务 24（CLI 入口更新）、任务 25（newsFetcher 测试）、任务 26（newsFormatter 测试）
+
+---
+
+## 29. 文档更新（含 --news）
+
+- [ ] 更新 `README.md`：
+  - Features 中添加 `--news` 选项说明
+  - Options 表格中添加 `--news` / `-n` 行
+  - Examples 中添加 `ideacli --news`、`ideacli -n` 示例
+  - Project Structure 中添加 `newsFetcher.ts` 和 `newsFormatter.ts`
+- [ ] 确认 README 中版本号与 package.json 一致
+
+**验收标准**：README 准确反映当前版本的所有功能（含 --author、--symbol、--news）；Options 表格完整；示例可执行；Project Structure 包含所有源文件
+
+**依赖**：任务 24（CLI 入口更新）、任务 19（原有文档更新）
+
+---
+
+## 30. 最终收尾（含 --news）
+
+- [ ] 确认所有 spec.md 需求均已映射到任务并实现：数据抓取（5 条、时间排序、数据完整性）、终端格式化输出（OSC8 超链接、降级处理、标题不截断）、按作者抓取（--author 选项）、按 symbol 抓取（--symbol 选项）、外汇新闻抓取（--news 选项、News Flow HTML 解析）、参数互斥（--author、--symbol、--news 三者互斥）、错误处理（语义化退出码、stderr 输出）
+- [ ] 确认所有 design.md 模块均已实现：CLI 入口层、业务逻辑层、数据获取层（API + DOM fallback + authorFetcher + symbolFetcher + newsFetcher）、终端输出层（ideaFormatter + newsFormatter）、终端能力检测、代理支持
+- [ ] 确认已移除 puppeteer 依赖（当前项目无 puppeteer 依赖）
+- [ ] 确认 authorFetcher 和 symbolFetcher 均为纯 HTTP API 实现（非 DOM 解析）
+- [ ] 确认 newsFetcher 采用 HTML 页面 + 嵌入 JSON / DOM 解析方案
 - [ ] 验证 `npm run build` 与 `npm run test` 均可正常执行
+- [ ] 验证 TypeScript 类型检查通过：`npx tsc --noEmit`
 
-**验收标准**：需求覆盖率 100%；所有模块实现完整；构建与测试命令可用；30 个单元测试全部通过
+**验收标准**：需求覆盖率 100%（含 --author、--symbol、--news）；所有模块实现完整；构建与测试命令可用；所有单元测试全部通过；类型检查无错误
 
-**依赖**：任务 16（集成测试）
+**依赖**：任务 28（--news 集成测试）、任务 27（模块导出更新）、任务 29（文档更新）

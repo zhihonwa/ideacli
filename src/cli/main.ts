@@ -1,8 +1,9 @@
 import { Command } from "commander";
-import { fetchIdeas } from "../core/ideaService.js";
+import { fetchIdeas, fetchNews } from "../core/ideaService.js";
 import { formatIdeas } from "../formatter/ideaFormatter.js";
+import { formatNews } from "../formatter/newsFormatter.js";
 import { detectTerminalCapabilities } from "../terminal/detector.js";
-import { IdeaCliError, NetworkError, ParsingError } from "../errors/index.js";
+import { IdeaCliError, ParsingError, NetworkError } from "../errors/index.js";
 import { ExitCode } from "../types/index.js";
 
 const program = new Command();
@@ -10,16 +11,31 @@ const program = new Command();
 program
   .name("ideacli")
   .description("Fetch the latest Trading Ideas from TradingView")
-  .version("1.0.0")
+  .version("1.0.4")
   .option("-a, --author <username>", "Fetch ideas by a specific author")
-  .option("-c, --count <number>", "Number of ideas to fetch", "5")
+  .option("-s, --symbol <symbolname>", "Fetch ideas for a specific symbol")
+  .option("-n, --news", "Fetch top forex news")
+  .option("-c, --count <number>", "Number of items to fetch", "5")
   .option("--no-link", "Disable OSC8 hyperlinks, use plain text output")
-  .action(async (options: { author?: string; count: string; link: boolean }) => {
+  .action(async (options: { author?: string; symbol?: string; news?: boolean; count: string; link: boolean }) => {
+    const exclusiveFlags = [options.author && "--author", options.symbol && "--symbol", options.news && "--news"].filter(Boolean);
+    if (exclusiveFlags.length > 1) {
+      throw new ParsingError(`Parsing error: ${exclusiveFlags.join(" and ")} are mutually exclusive. Please specify only one.`);
+    }
+
     const count = Math.max(1, Math.min(20, parseInt(options.count, 10) || 5));
     const capabilities = detectTerminalCapabilities();
     const noLink = !options.link;
 
-    const ideas = await fetchIdeas(count, options.author);
+    if (options.news) {
+      const news = await fetchNews(count);
+      const output = formatNews(news, capabilities.osc8Supported, noLink);
+      process.stdout.write(output + "\n");
+      process.exit(ExitCode.Success);
+      return;
+    }
+
+    const ideas = await fetchIdeas(count, options.author, options.symbol);
     const output = formatIdeas(ideas, capabilities.osc8Supported, noLink);
 
     process.stdout.write(output + "\n");

@@ -21,5 +21,7 @@ export function formatIdeas(ideas: TradingIdea[], osc8Supported: boolean, noLink
     }
   }
 
+  lines.push("");
+
   return lines.join("\n");
 }
