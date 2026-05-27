@@ -6,6 +6,8 @@ A lightweight CLI tool to fetch the latest Trading Ideas from [TradingView](http
 
 - Fetch the latest Trading Ideas from TradingView Ideas page
 - Filter ideas by **author** (`--author`) or **symbol** (`--symbol`)
+- Fetch forex news (`--news`)
+- Fetch interest rates for 8 major currencies (`--interestRate`)
 - OSC8 hyperlinks — click titles and authors to open in your browser directly (on supported terminals)
 - Automatic fallback to plain text output on terminals without OSC8 support
 - Proxy support via `HTTP_PROXY` / `HTTPS_PROXY` environment variables
@@ -50,16 +52,18 @@ ideacli [options]
 
 ### Options
 
-| Option        | Short | Description                                        | Default |
-|---------------|-------|----------------------------------------------------|---------|
-| `--author`    | `-a`  | Fetch ideas by a specific author                   |         |
-| `--symbol`    | `-s`  | Fetch ideas for a specific symbol                  |         |
-| `--count`     | `-c`  | Number of ideas to fetch (1–20)                    | `5`     |
-| `--no-link`   |       | Disable OSC8 hyperlinks, use plain text output     | `false` |
-| `--version`   | `-V`  | Display version number                             |         |
-| `--help`      | `-h`  | Display help                                       |         |
+| Option           | Short | Description                                           | Default |
+|------------------|-------|-------------------------------------------------------|---------|
+| `--author`       | `-a`  | Fetch ideas by a specific author                      |         |
+| `--symbol`       | `-s`  | Fetch ideas for a specific symbol                     |         |
+| `--news`         | `-n`  | Fetch forex news from TradingView                     |         |
+| `--interestRate` | `-i`  | Fetch interest rates for 8 major currencies           |         |
+| `--count`        | `-c`  | Number of ideas to fetch (1–20)                       | `5`     |
+| `--no-link`      |       | Disable OSC8 hyperlinks, use plain text output        | `false` |
+| `--version`      | `-V`  | Display version number                                |         |
+| `--help`         | `-h`  | Display help                                          |         |
 
-> `--author` and `--symbol` are mutually exclusive — use only one at a time.
+> `--author`, `--symbol`, `--news`, and `--interestRate` are mutually exclusive — use only one at a time.
 
 ### Examples
 
@@ -78,6 +82,14 @@ ideacli -a David_Perk -c 3
 ideacli --symbol EURUSD
 ideacli -s XAUUSD -c 10
 
+# Fetch forex news
+ideacli --news
+ideacli -n
+
+# Fetch interest rates for 8 major currencies (USD, EUR, GBP, JPY, AUD, NZD, CAD, CHF)
+ideacli --interestRate
+ideacli -i
+
 # Plain text output (no clickable links)
 ideacli --no-link
 
@@ -86,6 +98,19 @@ ideacli -s BTCUSDT -c 5 --no-link
 ```
 
 ### Output Format
+
+**Interest Rates** (`--interestRate`):
+
+```
+Interest Rates for Major Currencies:
+
+Name    Rate nextRelease
+AUD     4.35    26/06/16
+USD     3.75    26/06/18
+...
+```
+
+Output is sorted by rate (descending). Dates are in `DD/MM/YY` format.
 
 **With OSC8 support** (iTerm2, WezTerm, Windows Terminal, etc.):
 

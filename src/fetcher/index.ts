@@ -4,3 +4,4 @@ export { fetchIdeas as fetchIdeasFromDom, fetchIdeasByAuthor } from "./domFetche
 export { fetchIdeasByAuthor as fetchIdeasByAuthorFromApi } from "./authorFetcher.js";
 export { fetchIdeasBySymbol } from "./symbolFetcher.js";
 export { fetchForexNews } from "./newsFetcher.js";
+export { fetchInterestRates } from "./interestRateFetcher.js";

@@ -16,6 +16,13 @@ export interface ForexNews {
   readonly detailUrl: string;
 }
 
+export interface InterestRate {
+  readonly index: number;
+  readonly name: string;
+  readonly rate: number;
+  readonly nextRelease: string;
+}
+
 export interface IdeaApiRequest {
   sort: string;
   page: number;

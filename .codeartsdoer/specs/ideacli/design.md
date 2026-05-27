@@ -354,6 +354,178 @@ export async function fetchForexNews(count: number = 5): Promise<ForexNews[]> {
 }
 ```
 
+### **1.3.5.2 --interestRate 利率信息获取方案**
+
+**方案选型：多页面并行获取 + SSR JSON 解析**
+
+指定 `--interestRate` 时，通过请求 8 个 TradingView 经济指标页面并行获取货币利率信息。经技术调研，页面 SSR HTML 中包含结构化 JSON 数据，采用 cheerio 解析 `<script>` 标签提取数据。
+
+**方案决策理由**：
+- TradingView 无公开的利率专用 API，经济指标页面是唯一数据来源
+- 8 个货币页面可并行请求（Promise.all），提升整体响应速度
+- SSR HTML 中嵌入结构化 JSON 数据，包含 `next_release_date`、`instrument_name`、`source2` 等完整字段
+- 无需引入新依赖，cheerio 和 undici 已具备所需能力
+- 页面 DOM 中利率值以百分比显示（如 3.75%），需结合 SSR JSON 与 DOM 解析
+
+**货币利率页面 URL 映射**：
+
+| 货币 | 页面标识 | TradingView 页面 URL |
+|------|----------|----------------------|
+| USD | ECONOMICS-USINTR | `https://www.tradingview.com/symbols/ECONOMICS-USINTR/` |
+| EUR | ECONOMICS-EUINTR | `https://www.tradingview.com/symbols/ECONOMICS-EUINTR/` |
+| JPY | ECONOMICS-JPINTR | `https://www.tradingview.com/symbols/ECONOMICS-JPINTR/` |
+| GBP | ECONOMICS-GBINTR | `https://www.tradingview.com/symbols/ECONOMICS-GBINTR/` |
+| CHF | ECONOMICS-SEINTR | `https://www.tradingview.com/symbols/ECONOMICS-SEINTR/` |
+| AUD | ECONOMICS-AUINTR | `https://www.tradingview.com/symbols/ECONOMICS-AUINTR/` |
+| NZD | ECONOMICS-NLINTR | `https://www.tradingview.com/symbols/ECONOMICS-NLINTR/` |
+| CAD | ECONOMICS-CAINTR | `https://www.tradingview.com/symbols/ECONOMICS-CAINTR/` |
+
+**SSR JSON 数据字段**（经探索验证）：
+
+| SSR JSON 字段 | 数据类型 | 示例值 | 用途 |
+|---------------|----------|--------|------|
+| `next_release_date` | Unix 时间戳（秒） | 1781719200 → 2026-06-18 | 下次发布日期 |
+| `last_release_date` | Unix 时间戳（秒） | - | 上次发布日期 |
+| `reference_last_period` | 字符串 | "29 Apr 2026" | 参考周期 |
+| `all_time_high` | 浮点数 | - | 历史最高利率 |
+| `all_time_low` | 浮点数 | - | 历史最低利率 |
+| `instrument_name` | 字符串 | "United States Interest Rate" | 工具全名 |
+| `source2` | 字符串 | "Federal Reserve" | 数据来源机构 |
+
+**当前利率值获取**：
+- 当前利率在 DOM 中以百分比显示（如 `3.75%`）
+- 需通过 cheerio 选择器定位利率数值元素并提取
+- SSR JSON 中可能包含 `last_close` 或类似字段，需验证后确定
+
+**完整流程**：
+
+1. **构造 8 个请求 URL**：根据上述映射表构造 8 个页面请求 URL
+2. **并行发送 HTTP 请求**：使用 undici fetch 并行发送 8 个 GET 请求（携带标准浏览器 User-Agent，注入代理调度器，15 秒超时，带重试）
+3. **解析每个页面**：
+   - 使用 cheerio 加载 HTML
+   - 首选解析：定位包含 SSR JSON 的 `<script>` 标签，解析 JSON 提取 `next_release_date`、`instrument_name`、`source2` 等字段
+   - 辅助解析：使用 DOM 选择器提取当前利率百分比（如 `div.tv-symbol-price-quote__value`）
+   - 数据合并：将 SSR JSON 字段与 DOM 提取的利率值合并
+4. **映射为 `InterestRate`**：
+   - `currency` → `name`（从 URL 路径提取，如 ECONOMICS-USINTR → USD）
+   - `DOM 利率元素` → `rate`（去除百分号，保留如 "3.75"）
+   - `next_release_date` → `nextRelease`（Unix 时间戳格式化为 YY/MM/DD）
+   - 缺失字段填充为 "N/A"
+5. **排序**：按利率数值降序排序（rate 从高到低）
+6. **格式化输出**：构造表格格式输出（Name, Rate, nextRelease）
+
+**SSR JSON 解析路径**：
+- 遍历所有 `<script>` 标签，查找包含 `next_release_date` 和 `instrument_name` 的 JSON 内容
+- 解析 JSON 后，从根对象递归搜索目标字段
+- 数据提取路径示例：`JSON → data[key].next_release_date` / `data[key].instrument_name`
+
+**`interestRateFetcher.ts` 实现**：
+
+```typescript
+// src/fetcher/interestRateFetcher.ts
+import * as cheerio from "cheerio";
+
+const CURRENCY_PAGE_MAP = {
+  USD: "ECONOMICS-USINTR",
+  EUR: "ECONOMICS-EUINTR",
+  JPY: "ECONOMICS-JPINTR",
+  GBP: "ECONOMICS-GBINTR",
+  CHF: "ECONOMICS-SEINTR",
+  AUD: "ECONOMICS-AUINTR",
+  NZD: "ECONOMICS-NLINTR",
+  CAD: "ECONOMICS-CAINTR",
+} as const;
+
+interface SsrInterestRateData {
+  next_release_date?: number;      // Unix 时间戳（秒）
+  last_release_date?: number;
+  reference_last_period?: string;
+  all_time_high?: number;
+  all_time_low?: number;
+  instrument_name?: string;
+  source2?: string;
+}
+
+export async function fetchInterestRates(): Promise<InterestRate[]> {
+  // 并行请求 8 个货币页面
+  const responses = await Promise.all(
+    Object.entries(CURRENCY_PAGE_MAP).map(async ([currency, pageId]) => {
+      const url = `https://www.tradingview.com/symbols/${pageId}/`;
+      const html = await fetchPageHtml(url);
+      const { rate, nextRelease } = parseInterestRatePage(html, currency);
+      return { name: currency, rate, nextRelease };
+    })
+  );
+  // 按利率降序排序
+  return responses.sort((a, b) => parseFloat(b.rate) - parseFloat(a.rate));
+}
+
+function parseInterestRatePage(html: string, currency: string): { rate: string; nextRelease: string } {
+  const $ = cheerio.load(html);
+  
+  // 1. 从 DOM 提取当前利率
+  const rateElement = $('div.tv-symbol-price-quote__value').first();
+  const rateText = rateElement.text().trim(); // "3.75%"
+  const rate = rateText.replace('%', '').trim() || "N/A";
+  
+  // 2. 从 SSR JSON 提取 next_release_date
+  let nextRelease = "N/A";
+  $('script').each((_, script) => {
+    const content = $(script).html() || '';
+    if (content.includes('next_release_date') && content.includes('instrument_name')) {
+      try {
+        const json = JSON.parse(content);
+        const ssrData = extractSsrData(json);
+        if (ssrData.next_release_date) {
+          const date = new Date(ssrData.next_release_date * 1000);
+          nextRelease = formatYYMMDD(date);
+        }
+      } catch { /* JSON 解析失败，保持 N/A */ }
+    }
+  });
+  
+  return { rate, nextRelease };
+}
+
+function extractSsrData(json: any): SsrInterestRateData {
+  // 递归搜索包含目标字段的对象
+  if (json && typeof json === 'object') {
+    if ('next_release_date' in json) return json;
+    for (const key of Object.keys(json)) {
+      const result = extractSsrData(json[key]);
+      if (result.next_release_date) return result;
+    }
+  }
+  return {};
+}
+
+function formatYYMMDD(date: Date): string {
+  const yy = String(date.getFullYear()).slice(-2);
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  const dd = String(date.getDate()).padStart(2, '0');
+  return `${yy}/${mm}/${dd}`;
+}
+```
+
+**`interestRateFormatter.ts` 实现**：
+
+```typescript
+// src/formatter/interestRateFormatter.ts
+export function formatInterestRates(rates: InterestRate[]): string {
+  const header = "Name    Rate    nextRelease";
+  const separator = "------  ------  ------------";
+  const lines = rates.map(r => 
+    `${r.name.padEnd(6)}  ${r.rate.padEnd(6)}  ${r.nextRelease}`
+  );
+  return [header, separator, ...lines].join("\n");
+}
+```
+
+**错误处理**：
+- 单个页面请求失败不影响其他页面，使用 `Promise.allSettled` 替代 `Promise.all`（可选）
+- 若某货币数据解析失败，该货币的 `rate` 和 `nextRelease` 填充为 "N/A"
+- 网络错误按现有 `NetworkError` 处理流程执行
+
 ### **1.3.6 代理支持方案**
 
 **方案选型**：通过 undici `ProxyAgent` 读取环境变量配置代理
@@ -450,29 +622,37 @@ ideacli [options]
 
 | 选项 | 简写 | 类型 | 默认值 | 说明 |
 |------|------|------|--------|------|
+| `--interestRate` | `-i` | boolean | false | 获取外汇市场 8 大货币利率信息（布尔标志，无需参数值） |
 | `--news` | `-n` | boolean | false | 获取顶级外汇新闻（布尔标志，无需参数值） |
 | `--author` | `-a` | string | — | 指定作者用户名，通过 API 获取该作者的 Trading Ideas |
 | `--symbol` | `-s` | string | — | 指定 symbol 名称，通过 API 获取该 symbol 的 Trading Ideas |
-| `--count` | `-c` | number | 5 | 抓取的条数（1-20） |
-| `--no-link` | | boolean | false | 禁用 OSC8 超链接，使用纯文本输出 |
+| `--count` | `-c` | number | 5 | 抓取的条数（1-20），对 --interestRate 不生效 |
+| `--no-link` | | boolean | false | 禁用 OSC8 超链接，使用纯文本输出，对 --interestRate 不生效 |
 | `--help` | `-h` | | | 显示帮助信息 |
-| `--version` | `-v` | | | 显示版本号（1.0.3） |
+| `--version` | `-v` | | | 显示版本号（1.0.5） |
 
 > **注意**：
+> - `--interestRate` 选项为布尔标志，无需参数值。指定时从 TradingView 经济指标页面获取 8 种货币利率信息。
 > - `--news` 选项为布尔标志，无需参数值。指定时从 News Flow 页面获取顶级外汇新闻。
 > - `--author` 选项接受一个必填的 `<username>` 参数。指定时通过 API `GET /api/v1/ideas/?by=<username>` 查询；未指定时行为与原有版本一致。
 > - `--symbol` 选项接受一个必填的 `<symbolname>` 参数。指定时通过 API `GET /api/v1/ideas/?symbol=<symbolname>` 查询。
-> - `--news`、`--author`、`--symbol` 三者互斥，不可同时指定。
-> - 抓取优先级：`--news` > `--symbol` > `--author` > 默认。
+> - `--interestRate`、`--news`、`--author`、`--symbol` 四者互斥，不可同时指定。
+> - 抓取优先级：`--interestRate` > `--news` > `--symbol` > `--author` > 默认。
 
 **流程编排**：
 
 ```
 main()
-  ├── 解析 CLI 参数（news, author, symbol, count, no-link）
-  ├── 校验 --news、--author、--symbol 互斥
+  ├── 解析 CLI 参数（interestRate, news, author, symbol, count, no-link）
+  ├── 校验 --interestRate、--news、--author、--symbol 互斥
   ├── 检测终端 OSC8 支持能力
-  ├── 调用 ideaService.fetchData(count, author, symbol, news)
+  ├── 调用 ideaService.fetchData(count, author, symbol, news, interestRate)
+  │     ├── 指定 --interestRate
+  │     │     ├── interestRateFetcher → 并行 GET 8 个经济指标页面
+  │     │     ├── 首选：嵌入 JSON 提取（current_value, next_release）
+  │     │     ├── 降级：DOM 解析
+  │     │     ├── 按利率降序排序
+  │     │     └── 返回 InterestRate[]
   │     ├── 指定 --news
   │     │     ├── newsFetcher → GET /news-flow/?priority=top_stories&market=forex
   │     │     ├── 首选：嵌入 JSON 提取
@@ -488,8 +668,8 @@ main()
   │           ├── 尝试 apiFetcher → POST /api/v1/ideas/list/
   │           ├── 若失败 → 降级到 domFetcher → HTML 嵌入 JSON 提取
   │           └── 返回 TradingIdea[]
-  ├── 排序、校验数据完整性、截取 count 条
-  ├── 调用 formatter.formatIdeas / formatNews
+  ├── 排序、校验数据完整性、截取 count 条（interestRate 固定 8 条）
+  ├── 调用 formatter.formatInterestRates / formatNews / formatIdeas
   ├── 输出到 stdout
   └── exit(0)
 ```
@@ -548,7 +728,11 @@ Parsing error: No ideas found for symbol "INVALID-SYMBOL".
 Parsing error: --author and --symbol are mutually exclusive. Please specify only one.
 Parsing error: --news and --author are mutually exclusive. Please specify only one.
 Parsing error: --news and --symbol are mutually exclusive. Please specify only one.
+Parsing error: --interestRate and --author are mutually exclusive. Please specify only one.
+Parsing error: --interestRate and --symbol are mutually exclusive. Please specify only one.
+Parsing error: --interestRate and --news are mutually exclusive. Please specify only one.
 Parsing error: Unable to extract data from news flow page.
+Parsing error: Unable to extract interest rate data from TradingView page.
 ```
 
 ### **1.3.10 构建与分发方案**
@@ -588,7 +772,7 @@ Parsing error: Unable to extract data from news flow page.
 ```json
 {
   "name": "ideacli",
-  "version": "1.0.2",
+  "version": "1.0.5",
   "type": "module",
   "bin": {
     "ideacli": "./dist/main.js"

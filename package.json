@@ -1,6 +1,6 @@
 {
   "name": "ideacli",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "type": "module",
   "description": "A lightweight CLI tool to fetch the latest Trading Ideas from TradingView",
   "bin": {
@@ -15,7 +15,8 @@
   "scripts": {
     "build": "tsup",
     "test": "vitest run",
-    "dev": "tsup --watch"
+    "dev": "tsup --watch",
+    "build:exe": "npm run build && npx pkg dist/main.js --targets node18-win-x64 --output ideacli-1.0.5-win-x64.exe --no-bytecode"
   },
   "dependencies": {
     "cheerio": "^1.0.0",
@@ -26,6 +27,7 @@
   "devDependencies": {
     "@rollup/rollup-win32-x64-msvc": "^4.60.3",
     "@types/node": "^22.0.0",
+    "@yao-pkg/pkg": "^6.20.0",
     "tsup": "^8.0.0",
     "typescript": "^5.0.0",
     "vitest": "^2.0.0"

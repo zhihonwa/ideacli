@@ -408,9 +408,96 @@ CLI --> User : 终端输出格式化列表
    - 系统行为：输出该 symbol 实际可获取的所有条目
    - 用户感知：终端输出少于请求数量的记录，不报错，退出码 0
 
-## **5.5 按 --news 抓取顶级外汇新闻**
+## **5.5 按货币查询利率信息（--interestRate）**
 
 ### **5.5.1 业务规则**
+
+1. **--interestRate 选项定义**：When 用户在 CLI 命令中指定 `--interestRate`（或缩写 `-i`），the ideacli shall 将数据抓取目标从全局 Ideas 栏目切换为外汇市场 8 大货币的利率信息，数据来源为 TradingView 的 8 个经济指标页面。
+   - 验收条件：[执行 `ideacli --interestRate`] → [抓取并输出 USD、EUR、JPY、GBP、CHF、AUD、NZD、CAD 共 8 种货币的利率信息，而非全局 Ideas 栏目]
+
+2. **-i 缩写支持**：Where 用户使用 `-i` 缩写代替 `--interestRate`，the ideacli shall 将其等价处理为 `--interestRate` 选项。
+   - 验收条件：[执行 `ideacli -i`] → [行为与执行 `ideacli --interestRate` 完全一致]
+
+3. **--interestRate 为布尔标志**：The ideacli shall 将 `--interestRate` 选项定义为布尔标志参数，不需要参数值。
+   - 验收条件：[执行 `ideacli --interestRate`] → [无需附加参数值，直接触发利率信息抓取]
+
+4. **--interestRate 与 --author 互斥**：If 用户同时指定 `--interestRate` 和 `--author`，the ideacli shall 显示互斥错误提示并以非零退出码退出。
+   - 验收条件：[执行 `ideacli --interestRate --author JohnDoe`] → [stderr 输出互斥参数错误提示，进程以非零退出码结束]
+
+5. **--interestRate 与 --symbol 互斥**：If 用户同时指定 `--interestRate` 和 `--symbol`，the ideacli shall 显示互斥错误提示并以非零退出码退出。
+   - 验收条件：[执行 `ideacli --interestRate --symbol NASDAQ-AAPL`] → [stderr 输出互斥参数错误提示，进程以非零退出码结束]
+
+6. **--interestRate 与 --news 互斥**：If 用户同时指定 `--interestRate` 和 `--news`，the ideacli shall 显示互斥错误提示并以非零退出码退出。
+   - 验收条件：[执行 `ideacli --interestRate --news`] → [stderr 输出互斥参数错误提示，进程以非零退出码结束]
+
+7. **未指定 --interestRate 时的行为保持**：Where 用户未指定 `--interestRate` 选项，the ideacli shall 保持与原有行为完全一致，即根据其他参数抓取 Ideas 或新闻。
+   - 验收条件：[执行 `ideacli`（不带 --interestRate）] → [行为与原有版本一致]
+
+8. **固定抓取 8 种货币**：When 用户指定 `--interestRate`，the ideacli shall 抓取以下 8 种货币的利率信息：
+   - USD（美元）：`https://www.tradingview.com/symbols/ECONOMICS-USINTR/`
+   - EUR（欧元）：`https://www.tradingview.com/symbols/ECONOMICS-EUINTR/`
+   - JPY（日元）：`https://www.tradingview.com/symbols/ECONOMICS-JPINTR/`
+   - GBP（英镑）：`https://www.tradingview.com/symbols/ECONOMICS-GBINTR/`
+   - CHF（瑞士法郎）：`https://www.tradingview.com/symbols/ECONOMICS-SEINTR/`
+   - AUD（澳元）：`https://www.tradingview.com/symbols/ECONOMICS-AUINTR/`
+   - NZD（纽元）：`https://www.tradingview.com/symbols/ECONOMICS-NLINTR/`
+   - CAD（加元）：`https://www.tradingview.com/symbols/ECONOMICS-CAINTR/`
+   - 验收条件：[执行 `ideacli --interestRate`] → [输出列表恰好包含 8 条货币利率记录，货币名称依次为 USD、EUR、JPY、GBP、CHF、AUD、NZD、CAD]
+
+9. **数据来源为页面解析**：The ideacli shall 直接从 TradingView 页面 HTML 中解析利率信息，不使用 API 接口。
+   - 验收条件：[执行 `ideacli --interestRate` 且网络抓包] → [所有请求均为 GET 页面请求，无 API 调用]
+
+10. **数据完整性**：When 指定 `--interestRate` 时，the ideacli shall 为每种货币提取完整的货币名称（Name）、当前利率（Rate）和下次发布日期（nextRelease）。
+    - 验收条件：[按 --interestRate 抓取成功] → [每条记录的 Name、Rate、nextRelease 均非空]
+
+11. **排序规则**：When 指定 `--interestRate` 时，the ideacli shall 按利率从高到低降序排列输出结果。
+    - 验收条件：[执行 `ideacli --interestRate`] → [第 1 条记录的 Rate >= 第 2 条记录的 Rate >= ... >= 第 8 条记录的 Rate]
+
+12. **输出格式**：When 指定 `--interestRate` 时，the ideacli shall 以表格形式输出利率信息，包含标题行和货币数据行。
+    - 验收条件：[执行 `ideacli --interestRate`] → [输出包含标题行 "Name  Rate  nextRelease"，后续每行格式为 "{Name}  {Rate}  {nextRelease}"]
+
+13. **禁止项**：The ideacli 禁止对利率数值进行修改、四舍五入或单位转换处理。
+    - 验收条件：[输出结果中的利率数值] → [与 TradingView 页面原始数值完全一致，不修改不转换]
+
+### **5.5.2 交互流程**
+
+```plantuml
+@startuml
+actor "CLI 用户" as User
+participant "ideacli" as CLI
+participant "TradingView" as TV
+
+User -> CLI : 执行 ideacli --interestRate
+CLI -> TV : 请求 8 个货币利率页面（并行或顺序）
+TV --> CLI : 返回 8 个页面 HTML
+CLI -> CLI : 解析每个页面提取利率信息
+CLI -> CLI : 按利率降序排序
+CLI --> User : 终端输出格式化利率表格
+@enduml
+```
+
+### **5.5.3 异常场景**
+
+1. **货币利率页面网络连接失败**
+   - 触发条件：用户设备无网络连接或 TradingView 利率页面服务器不可达
+   - 系统行为：捕获网络错误，不进行重试超过 2 次
+   - 用户感知：stderr 输出 "Network error: Unable to connect to TradingView."，退出码 2
+
+2. **货币利率页面解析失败**
+   - 触发条件：TradingView 利率页面结构发生变更，导致 HTML 解析无法获取预期字段
+   - 系统行为：捕获解析错误，记录失败原因
+   - 用户感知：stderr 输出 "Parsing error: Unable to extract interest rate data from TradingView page."，退出码 3
+
+3. **部分货币利率数据缺失**
+   - 触发条件：某个货币的利率页面无法解析出完整数据（Rate 或 nextRelease 缺失）
+   - 系统行为：输出该货币的已获取字段，缺失字段显示为 "N/A"
+   - 用户感知：终端输出中某些货币的 Rate 或 nextRelease 显示为 "N/A"，不报错，退出码 0
+
+---
+
+## **5.6 按 --news 抓取顶级外汇新闻**
+
+### **5.6.1 业务规则**
 
 1. **--news 选项定义**：When 用户在 CLI 命令中指定 `--news`（或缩写 `-n`），the ideacli shall 将数据抓取目标从全局 Ideas 栏目切换为顶级外汇新闻，数据来源为 `https://www.tradingview.com/news-flow/?priority=top_stories&market=forex`。
    - 验收条件：[执行 `ideacli --news`] → [抓取 `https://www.tradingview.com/news-flow/?priority=top_stories&market=forex` 上的顶级外汇新闻，而非全局 Ideas 栏目]
@@ -448,7 +535,7 @@ CLI --> User : 终端输出格式化列表
 12. **禁止项**：The ideacli 禁止对新闻标题进行任何修改、摘要或截断处理。
     - 验收条件：[输出结果中的新闻标题] → [与 TradingView 原始标题完全一致，不截断不修改]
 
-### **5.5.2 交互流程**
+### **5.6.2 交互流程**
 
 ```plantuml
 @startuml
@@ -464,7 +551,7 @@ CLI --> User : 终端输出格式化新闻列表
 @enduml
 ```
 
-### **5.5.3 异常场景**
+### **5.6.3 异常场景**
 
 1. **News Flow 页面网络连接失败**
    - 触发条件：用户设备无网络连接或 TradingView News Flow 页面服务器不可达
@@ -505,11 +592,12 @@ CLI --> User : 终端输出格式化新闻列表
 
 ## **6.3 CLI 参数**
 
-1. **--author**：可选参数，类型为字符串，指定抓取目标作者的 TradingView 用户名。未指定时，抓取全局最新 Ideas；指定时，抓取该作者主页的最新 Ideas。值不可为空字符串。与 `--symbol`、`--news` 互斥，不可同时指定。
-2. **--symbol**：可选参数，缩写 `-s`，类型为字符串，指定抓取目标 symbol 的名称（如 `NASDAQ-AAPL`）。未指定时，抓取全局最新 Ideas；指定时，抓取该 symbol 的最新 Ideas。值不可为空字符串。与 `--author`、`--news` 互斥，不可同时指定。
-3. **--news**：可选标志参数，缩写 `-n`，布尔类型，无需参数值。指定时，抓取顶级外汇新闻。与 `--author`、`--symbol` 互斥，不可同时指定。
-4. **--count**：可选参数，类型为正整数，默认值 5，取值范围 1-20。控制抓取并输出的条数。无论是否指定 `--author`、`--symbol` 或 `--news`，`--count` 均生效。
-5. **--no-link**：可选标志参数，禁用 OSC8 超链接，以纯文本形式输出。
+1. **--author**：可选参数，类型为字符串，指定抓取目标作者的 TradingView 用户名。未指定时，抓取全局最新 Ideas；指定时，抓取该作者主页的最新 Ideas。值不可为空字符串。与 `--symbol`、`--news`、`--interestRate` 互斥，不可同时指定。
+2. **--symbol**：可选参数，缩写 `-s`，类型为字符串，指定抓取目标 symbol 的名称（如 `NASDAQ-AAPL`）。未指定时，抓取全局最新 Ideas；指定时，抓取该 symbol 的最新 Ideas。值不可为空字符串。与 `--author`、`--news`、`--interestRate` 互斥，不可同时指定。
+3. **--news**：可选标志参数，缩写 `-n`，布尔类型，无需参数值。指定时，抓取顶级外汇新闻。与 `--author`、`--symbol`、`--interestRate` 互斥，不可同时指定。
+4. **--interestRate**：可选标志参数，缩写 `-i`，布尔类型，无需参数值。指定时，抓取外汇市场 8 大货币（USD、EUR、JPY、GBP、CHF、AUD、NZD、CAD）的利率信息。与 `--author`、`--symbol`、`--news` 互斥，不可同时指定。
+5. **--count**：可选参数，类型为正整数，默认值 5，取值范围 1-20。控制抓取并输出的条数。对 `--interestRate` 不生效（固定输出 8 种货币）。
+6. **--no-link**：可选标志参数，禁用 OSC8 超链接，以纯文本形式输出。对 `--interestRate` 不生效（利率信息为表格格式，不含超链接）。
 
 ## **6.4 Forex News**
 
@@ -525,3 +613,14 @@ CLI --> User : 终端输出格式化新闻列表
 2. **标题列**：显示外汇新闻的 title，完整不截断，在支持 OSC8 的终端中为可点击超链接（链接目标为 detailUrl）。
 3. **来源列**：显示 source，为纯文本（非超链接）。
 4. **时间列**：显示 publishedTime，格式依据发布时间与当前时间的关系决定（参见 6.1 中 publishedTime 约束）。
+
+## **6.6 InterestRate（货币利率信息）**
+
+1. **name**：货币名称，必填，取值范围为 {USD, EUR, JPY, GBP, CHF, AUD, NZD, CAD}，不可为空字符串。
+2. **rate**：当前利率数值，必填，类型为浮点数字符串（如 "3.75"、"2.25"），不可为空字符串。若页面无法解析出利率，显示为 "N/A"。
+3. **nextRelease**：下次利率发布日期，必填，格式为 "YY/MM/DD"（如 "26/06/18"），不可为空字符串。若页面无法解析出发布日期，显示为 "N/A"。
+
+## **6.7 InterestRate CLI 输出行**
+
+1. **标题行**：固定为 "Name  Rate  nextRelease"，列间以双空格分隔。
+2. **数据行**：每行格式为 "{name}  {rate}  {nextRelease}"，列间以双空格分隔，按利率降序排列（rate 从高到低）。

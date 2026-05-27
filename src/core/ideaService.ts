@@ -1,9 +1,10 @@
-import type { TradingIdea, ForexNews } from "../types/index.js";
+import type { TradingIdea, ForexNews, InterestRate } from "../types/index.js";
 import { fetchIdeas as fetchIdeasFromApi } from "../fetcher/apiFetcher.js";
 import { fetchIdeas as fetchIdeasFromDom } from "../fetcher/domFetcher.js";
 import { fetchIdeasByAuthor } from "../fetcher/authorFetcher.js";
 import { fetchIdeasBySymbol } from "../fetcher/symbolFetcher.js";
 import { fetchForexNews } from "../fetcher/newsFetcher.js";
+import { fetchInterestRates } from "../fetcher/interestRateFetcher.js";
 
 export async function fetchIdeas(count: number = 5, authorName?: string, symbolName?: string): Promise<TradingIdea[]> {
   if (symbolName) {
@@ -27,6 +28,10 @@ export async function fetchIdeas(count: number = 5, authorName?: string, symbolN
 
 export async function fetchNews(count: number = 10): Promise<ForexNews[]> {
   return fetchForexNews(count);
+}
+
+export async function fetchRates(): Promise<InterestRate[]> {
+  return fetchInterestRates();
 }
 
 function validateAndSort(ideas: TradingIdea[], count: number): TradingIdea[] {
