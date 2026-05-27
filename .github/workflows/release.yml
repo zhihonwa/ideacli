@@ -16,10 +16,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Cache pkg binaries
+        uses: actions/cache@v4
+        with:
+          path: ~/.pkg-cache
+          key: pkg-${{ runner.os }}-node18
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 18
 
       - name: Install dependencies
         run: npm ci
@@ -31,7 +37,12 @@ jobs:
         run: npm run build
 
       - name: Compile Windows .exe
-        run: npx @yao-pkg/pkg@latest dist/main.js --target node20-win-x64 --output dist/ideacli.exe
+        env:
+          PKG_CACHE_PATH: ${{ runner.temp }}/pkg-cache
+        run: |
+          echo "Checking for NASM..."
+          where nasm 2>nul || echo "NASM not found, will use fallback"
+          npx @yao-pkg/pkg@6.19.0 dist/main.js --target node18-win-x64 --output dist/ideacli.exe
 
       - name: Extract version from tag
         id: version
