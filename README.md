@@ -66,15 +66,23 @@ npx @yao-pkg/pkg@6.19.0 dist/main.js --target node18-win-x64 --output ideacli.ex
 
 **Requirements**:
 - Node.js 18+ (for building)
-- `@yao-pkg/pkg@6.19.0` (pinned version, other versions may fail)
+- `@yao-pkg/pkg@6.19.0` (pinned version with overrides for into-stream)
 - `cheerio@1.0.0` (pinned version for pkg compatibility)
+- `overrides.into-stream: 6.0.0` (fixes ESM compatibility issue)
 
 **Troubleshooting**:
 
 If compilation fails with `ERR_REQUIRE_ESM`:
 ```bash
-# Ensure using exact pkg version 6.19.0
-npm install --save-dev @yao-pkg/pkg@6.19.0 --save-exact
+# The package.json should have overrides to fix into-stream ESM issue
+"overrides": {
+  "@yao-pkg/pkg": {
+    "into-stream": "6.0.0"
+  }
+}
+# Then reinstall dependencies
+rm -rf node_modules package-lock.json
+npm install
 ```
 
 If compilation fails with `NASM not found`:
