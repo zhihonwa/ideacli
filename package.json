@@ -26,7 +26,7 @@
   "devDependencies": {
     "@rollup/rollup-win32-x64-msvc": "^4.60.3",
     "@types/node": "^22.0.0",
-    "@yao-pkg/pkg": "^6.19.0",
+    "@yao-pkg/pkg": "6.19.0",
     "tsup": "^8.0.0",
     "typescript": "^5.0.0",
     "vitest": "^2.0.0"

@@ -42,7 +42,53 @@ ideacli
 
 ### Standalone Executable (Windows)
 
-A pre-built `ideacli.exe` is available in `dist/`. No Node.js installation required.
+#### Download from GitHub Release
+
+Pre-built `ideacli.exe` is available from [GitHub Releases](https://github.com/zhihonwa/ideacli/releases). No Node.js installation required.
+
+#### Build Locally
+
+To compile a standalone Windows `.exe`:
+
+```bash
+# 1. Install dependencies
+npm install
+
+# 2. Build TypeScript to JavaScript
+npm run build
+
+# 3. Compile to standalone .exe (requires @yao-pkg/pkg@6.19.0)
+npm run build:exe
+
+# Or manually:
+npx @yao-pkg/pkg@6.19.0 dist/main.js --target node18-win-x64 --output ideacli.exe
+```
+
+**Requirements**:
+- Node.js 18+ (for building)
+- `@yao-pkg/pkg@6.19.0` (pinned version, other versions may fail)
+- `cheerio@1.0.0` (pinned version for pkg compatibility)
+
+**Troubleshooting**:
+
+If compilation fails with `ERR_REQUIRE_ESM`:
+```bash
+# Ensure using exact pkg version 6.19.0
+npm install --save-dev @yao-pkg/pkg@6.19.0 --save-exact
+```
+
+If compilation fails with `NASM not found`:
+```bash
+# Use cached Node.js binaries (should work with pkg@6.19.0)
+# Or install NASM: https://www.nasm.us/
+```
+
+If exe throws `ReferenceError: File is not defined`:
+```bash
+# Ensure cheerio is pinned to 1.0.0
+npm install cheerio@1.0.0 --save-exact
+npm run build:exe
+```
 
 ## Usage
 
